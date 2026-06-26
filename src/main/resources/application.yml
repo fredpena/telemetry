@@ -1,0 +1,97 @@
+spring:
+  application:
+    name: monitoring-demo
+
+server:
+  port: ${PORT:8080}
+
+# =============================================================
+# ACTUATOR — Gestión y observabilidad
+# Expone endpoints de salud, métricas y prometheus.
+# En producción: limitar exposure a health y prometheus únicamente.
+# =============================================================
+management:
+  endpoint:
+    health:
+      show-details: always
+    prometheus:
+      enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health, prometheus, info, metrics
+
+  # -----------------------------------------------------------
+  # MÉTRICAS — tags globales que se añaden a TODAS las métricas.
+  # Permiten filtrar en Grafana/Prometheus por aplicación.
+  # -----------------------------------------------------------
+  metrics:
+    tags:
+      application: ${spring.application.name}
+      environment: ${DEPLOYMENT_ENVIRONMENT:local}
+    distribution:
+      percentiles-histogram:
+        # Habilita histogramas para calcular percentiles (P50, P95, P99).
+        # Necesario para queries tipo histogram_quantile() en Prometheus.
+        http.server.requests: true
+        demo_order_processing_seconds: true
+    export:
+      # Las métricas van a Prometheus por scraping (pull).
+      # NO usamos OTLP para métricas — evitamos doble exportación.
+      otlp:
+        enabled: false
+
+  # -----------------------------------------------------------
+  # OPENTELEMETRY — Resource attributes
+  # Metadatos del servicio que se adjuntan a trazas y logs.
+  # -----------------------------------------------------------
+  opentelemetry:
+    resource-attributes:
+      "[service.name]": ${spring.application.name}
+      "[deployment.environment]": ${DEPLOYMENT_ENVIRONMENT:local}
+      "[deployment.environment.name]": ${DEPLOYMENT_ENVIRONMENT:local}
+
+  # -----------------------------------------------------------
+  # LOGS — Exportación OTLP (push a Alloy → Loki)
+  # La app empuja logs estructurados en formato OTLP.
+  # OTEL_EXPORTER_HOST apunta a Alloy (mismo servidor o remoto).
+  #
+  # Mismo servidor:    OTEL_EXPORTER_HOST=localhost
+  # Servidor separado: OTEL_EXPORTER_HOST=<IP del servidor de telemetría>
+  # -----------------------------------------------------------
+  logging:
+    export:
+      otlp:
+        enabled: true
+
+  # -----------------------------------------------------------
+  # TRAZAS — Exportación OTLP (push a Alloy → Tempo)
+  # Sampling 1.0 = 100% en desarrollo (didáctico).
+  # En producción: reducir a 0.05 - 0.10 (5%-10%) para control de volumen.
+  # -----------------------------------------------------------
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+
+# =============================================================
+# CONFIGURACIÓN OTLP — Endpoint del colector (Alloy)
+# Aplica tanto a logs como a trazas.
+# La variable OTEL_EXPORTER_HOST controla si Alloy corre
+# en el mismo servidor que la app o en uno separado.
+# =============================================================
+management.otlp:
+  logging:
+    export:
+      endpoint: http://${OTEL_EXPORTER_HOST:localhost}:4318/v1/logs
+  tracing:
+    export:
+      endpoint: http://${OTEL_EXPORTER_HOST:localhost}:4318/v1/traces
+
+# =============================================================
+# PROPIEDADES PERSONALIZADAS DE TELEMETRÍA
+# Leídas por TelemetryConfig para añadir tags a MeterRegistry.
+# =============================================================
+monitoring:
+  telemetry:
+    application: ${spring.application.name}
+    environment: ${DEPLOYMENT_ENVIRONMENT:local}

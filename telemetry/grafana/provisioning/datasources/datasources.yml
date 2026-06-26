@@ -1,0 +1,78 @@
+# =============================================================================
+# Grafana — Data Sources provisionados automáticamente
+# ICC-443 PUCMM
+# =============================================================================
+#
+# El provisionamiento permite que Grafana configure sus fuentes de datos
+# automáticamente al iniciar, sin configuración manual en la UI.
+#
+# Los tres pilares de observabilidad tienen su fuente de datos:
+#   Prometheus → Métricas   (modelo pull, queries PromQL)
+#   Tempo      → Trazas     (modelo push, queries TraceQL)
+#   Loki       → Logs       (modelo push, queries LogQL)
+#
+# La correlación entre señales se habilita con:
+#   - Exemplars: puntos en métricas Prometheus que apuntan a trazas en Tempo
+#   - Derived fields: extrae traceId de logs Loki y enlaza a Tempo
+#
+# =============================================================================
+
+apiVersion: 1
+
+datasources:
+  # ─────────────────────────────────────────────────────────────────────────
+  # PROMETHEUS — Fuente de métricas (Pull)
+  # Consultas: PromQL
+  # Ejemplo: rate(http_server_requests_seconds_count{job="app"}[5m])
+  # ─────────────────────────────────────────────────────────────────────────
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      # Habilitar soporte de exemplars para correlación métrica → traza
+      exemplarTraceIdDestinations:
+        - name: traceID
+          datasourceUid: tempo
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # TEMPO — Fuente de trazas distribuidas (Push)
+  # Consultas: TraceQL
+  # Ejemplo: {resource.service.name="monitoring-demo" && duration>500ms}
+  # ─────────────────────────────────────────────────────────────────────────
+  - name: Tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    uid: tempo
+    jsonData:
+      # Búsqueda de trazas por servicio, operación, duración, etc.
+      tracesToLogs:
+        datasourceUid: loki
+        tags: ["service.name", "deployment.environment"]
+        mapTagNamesEnabled: true
+        mappedTags:
+          - key: "service.name"
+            value: "service_name"
+        lokiSearch: true
+      serviceMap:
+        datasourceUid: prometheus
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # LOKI — Fuente de logs (Push)
+  # Consultas: LogQL
+  # Ejemplo: {service_name="monitoring-demo"} |= "ERROR"
+  # ─────────────────────────────────────────────────────────────────────────
+  - name: Loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    uid: loki
+    jsonData:
+      # Derived fields: extrae traceId de los logs y crea enlace a Tempo
+      derivedFields:
+        - name: traceID
+          matcherRegex: "traceId=(\\w+)"
+          url: "$${__value.raw}"
+          datasourceUid: tempo

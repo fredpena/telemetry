@@ -1,0 +1,150 @@
+// =============================================================================
+// Grafana Alloy — Configuración Modo Agente Remoto
+// ICC-443 PUCMM
+// =============================================================================
+//
+// CUÁNDO USAR ESTE MODO:
+//   Cuando la aplicación corre en un servidor DIFERENTE al servidor
+//   donde están Tempo, Loki, Prometheus y Grafana.
+//
+// ARQUITECTURA:
+//
+//   [Servidor App]                    [Servidor Telemetría]
+//   ┌─────────────────────────┐       ┌──────────────────────────────────┐
+//   │  Spring Boot :8080      │       │  Alloy (central)  :4317/:4318    │
+//   │  Alloy (agente) :4317   │──────>│  Tempo            :3200          │
+//   │                 :4318   │  WAN  │  Loki             :3100          │
+//   └─────────────────────────┘       │  Prometheus       :9090          │
+//                                     │  Grafana          :3000          │
+//                                     └──────────────────────────────────┘
+//
+// CONFIGURACIÓN:
+//   En el servidor de la app, iniciar Alloy con este archivo:
+//     docker run -v ./agent.alloy:/etc/alloy/config.alloy \
+//       -e CENTRAL_ALLOY_OTLP_GRPC_ENDPOINT=<IP_TELEMETRIA>:4317 \
+//       -e CENTRAL_LOKI_PUSH_URL=http://<IP_TELEMETRIA>:3100/loki/api/v1/push \
+//       -e DEPLOYMENT_ENVIRONMENT=prod \
+//       grafana/alloy:latest run /etc/alloy/config.alloy
+//
+//   En la app Spring Boot:
+//     OTEL_EXPORTER_HOST=localhost  (apunta al Alloy agente local)
+//
+// DIFERENCIA vs config.alloy:
+//   - Los exportadores apuntan a Tempo/Loki REMOTOS (no localhost)
+//   - Los endpoints de destino vienen de variables de entorno
+//   - Permite tener N servidores de app → 1 servidor de telemetría
+//
+// =============================================================================
+
+// Recibir OTLP de la aplicación Spring Boot local
+otelcol.receiver.otlp "local" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+
+  output {
+    logs   = [otelcol.processor.transform.add_labels.input]
+    traces = [otelcol.processor.batch.traces.input]
+  }
+}
+
+// Enriquecer logs con etiquetas del ambiente
+otelcol.processor.transform "add_labels" {
+  log_statements {
+    context = "resource"
+    statements = [
+      "set(resource.attributes[\"service.name\"], \"monitoring-demo\") where resource.attributes[\"service.name\"] == nil",
+      // NOTA: En producción, DEPLOYMENT_ENVIRONMENT viene de la variable de entorno del contenedor
+      "set(resource.attributes[\"deployment.environment\"], sys.env(\"DEPLOYMENT_ENVIRONMENT\")) where resource.attributes[\"deployment.environment\"] == nil",
+      "set(resource.attributes[\"deployment.environment.name\"], resource.attributes[\"deployment.environment\"]) where resource.attributes[\"deployment.environment.name\"] == nil",
+      "set(resource.attributes[\"loki.resource.labels\"], \"service.name, deployment.environment, deployment.environment.name\")",
+    ]
+  }
+
+  output {
+    logs = [otelcol.processor.batch.logs.input]
+  }
+}
+
+otelcol.processor.batch "logs" {
+  output {
+    logs = [otelcol.exporter.loki.central.input]
+  }
+}
+
+otelcol.processor.batch "traces" {
+  output {
+    traces = [otelcol.exporter.otlp.central.input]
+  }
+}
+
+// Exportar trazas al Alloy CENTRAL (servidor de telemetría remoto)
+// El Alloy central recibe las trazas y las reenvía a Tempo.
+otelcol.exporter.otlp "central" {
+  client {
+    // Variable de entorno: CENTRAL_ALLOY_OTLP_GRPC_ENDPOINT=<IP>:4317
+    endpoint = sys.env("CENTRAL_ALLOY_OTLP_GRPC_ENDPOINT")
+    tls {
+      insecure = true  // En producción real: configurar TLS
+    }
+  }
+}
+
+// Exportar logs a Loki CENTRAL (servidor de telemetría remoto)
+otelcol.exporter.loki "central" {
+  forward_to = [loki.write.central.receiver]
+}
+
+// Recolectar logs de contenedores Docker del servidor de la app
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.docker.containers.targets
+  forward_to = [loki.process.docker_logs.receiver]
+}
+
+loki.process "docker_logs" {
+  stage.docker {}
+
+  stage.static_labels {
+    values = {
+      application = "monitoring-demo",
+      environment = sys.env("DEPLOYMENT_ENVIRONMENT"),
+    }
+  }
+
+  stage.labels {
+    values = {
+      container = "container",
+      service   = "container",
+    }
+  }
+
+  stage.regex {
+    expression = "\\[(?P<appName>[^,\\]]+),(?P<traceId>[a-f0-9]{32}|-),(?P<spanId>[a-f0-9]{16}|-)\\]"
+  }
+
+  stage.structured_metadata {
+    values = {
+      traceId = "",
+      spanId  = "",
+      appName = "",
+    }
+  }
+
+  forward_to = [loki.write.central.receiver]
+}
+
+// Escribir logs al Loki CENTRAL (servidor de telemetría remoto)
+loki.write "central" {
+  endpoint {
+    // Variable de entorno: CENTRAL_LOKI_PUSH_URL=http://<IP>:3100/loki/api/v1/push
+    url = sys.env("CENTRAL_LOKI_PUSH_URL")
+  }
+}

@@ -1,0 +1,120 @@
+{
+  "uid": "monitoring-traces-deep-dive",
+  "title": "Monitoring Demo Traces Deep Dive",
+  "tags": [
+    "team:platform",
+    "area:observability",
+    "signal:traces",
+    "tier:deep-dive"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "templating": {
+    "list": [
+      {
+        "name": "application",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(application)",
+        "current": {
+          "text": "monitoring-demo",
+          "value": "monitoring-demo"
+        },
+        "refresh": 1
+      },
+      {
+        "name": "environment",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(environment)",
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": ".*"
+        },
+        "refresh": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "table",
+      "title": "Recent Traces",
+      "datasource": "Tempo",
+      "targets": [
+        {
+          "queryType": "traceqlSearch",
+          "query": "{}",
+          "limit": 30,
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "table",
+      "title": "Service Traces (monitoring-demo)",
+      "datasource": "Tempo",
+      "targets": [
+        {
+          "queryType": "traceqlSearch",
+          "query": "{resource.service.name=\"monitoring-demo\"}",
+          "limit": 30,
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 10
+      }
+    },
+    {
+      "type": "table",
+      "title": "Long Traces (duration > 1s)",
+      "datasource": "Tempo",
+      "targets": [
+        {
+          "queryType": "traceqlSearch",
+          "query": "{duration > 1s}",
+          "limit": 30,
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 20
+      }
+    },
+    {
+      "type": "table",
+      "title": "Error Traces",
+      "datasource": "Tempo",
+      "targets": [
+        {
+          "queryType": "traceqlSearch",
+          "query": "{status = error}",
+          "limit": 30,
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 30
+      }
+    }
+  ]
+}

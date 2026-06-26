@@ -1,0 +1,184 @@
+{
+  "uid": "monitoring-operations",
+  "title": "Monitoring Demo Operations Telemetry",
+  "tags": [
+    "team:operations",
+    "area:business",
+    "signal:metrics",
+    "domain:work-orders"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Work Orders Created vs Completed (per min)",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(rate(monitoring_work_orders_total{environment=~\"$environment\"}[1m]))",
+          "legendFormat": "created"
+        },
+        {
+          "expr": "sum(rate(monitoring_work_orders_completed_total{environment=~\"$environment\"}[1m]))",
+          "legendFormat": "completed"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Dispatch Latency (p50 / p95)",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(monitoring_dispatch_latency_seconds_bucket{environment=~\"$environment\"}[5m])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(monitoring_dispatch_latency_seconds_bucket{environment=~\"$environment\"}[5m])) by (le))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Resolution Time (p50 / p95)",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(monitoring_resolution_time_seconds_bucket{environment=~\"$environment\"}[10m])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(monitoring_resolution_time_seconds_bucket{environment=~\"$environment\"}[10m])) by (le))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "First-Time-Fix Ratio",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(rate(monitoring_work_orders_completed_total{first_time_fix=\"true\",environment=~\"$environment\"}[5m])) / clamp_min(sum(rate(monitoring_work_orders_completed_total{environment=~\"$environment\"}[5m])), 0.001)",
+          "legendFormat": "ftf ratio"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Invoice Time to Pay (p50 / p95)",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(monitoring_invoice_time_to_pay_seconds_bucket{environment=~\"$environment\"}[30m])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(monitoring_invoice_time_to_pay_seconds_bucket{environment=~\"$environment\"}[30m])) by (le))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Domain Failures by Action",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(rate(monitoring_domain_failures_total{environment=~\"$environment\"}[5m])) by (action)",
+          "legendFormat": "{{action}}"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "application",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(application)",
+        "current": {
+          "text": "monitoring-demo",
+          "value": "monitoring-demo"
+        },
+        "refresh": 1
+      },
+      {
+        "name": "environment",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(environment)",
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": ".*"
+        },
+        "refresh": 1
+      }
+    ]
+  }
+}

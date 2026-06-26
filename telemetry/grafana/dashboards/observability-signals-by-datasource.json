@@ -1,0 +1,171 @@
+{
+  "uid": "observability-signals-datasource",
+  "title": "Observability Signals by Datasource",
+  "tags": ["team:platform", "area:observability", "signal:mixed", "view:by-datasource"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "templating": {
+    "list": [
+      {
+        "name": "application",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(application)",
+        "current": {
+          "text": "clima-call",
+          "value": "clima-call"
+        },
+        "refresh": 1
+      },
+      {
+        "name": "environment",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(environment)",
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": ".*"
+        },
+        "refresh": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "Prometheus",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP Throughput",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(rate(http_server_requests_seconds_count{application=\"clima-call\"}[1m]))",
+          "legendFormat": "req/s"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 1 }
+    },
+    {
+      "type": "timeseries",
+      "title": "JVM Heap",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(jvm_memory_used_bytes{application=\"clima-call\",area=\"heap\"})",
+          "legendFormat": "used"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 1 }
+    },
+    {
+      "type": "timeseries",
+      "title": "Hikari Active Connections",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "hikaricp_connections_active{application=\"clima-call\"}",
+          "legendFormat": "active"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 1 }
+    },
+    {
+      "type": "row",
+      "title": "Tempo",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 9 }
+    },
+    {
+      "type": "timeseries",
+      "title": "Tempo Span Calls",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(rate(traces_spanmetrics_calls_total[1m])) by (service)",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 10 }
+    },
+    {
+      "type": "timeseries",
+      "title": "Tempo Service Graph Requests",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum(rate(traces_service_graph_request_total[1m])) by (client,server)",
+          "legendFormat": "{{client}} -> {{server}}"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 10 }
+    },
+    {
+      "type": "table",
+      "title": "Trace Search (last 15m)",
+      "datasource": "Tempo",
+      "targets": [
+        {
+          "queryType": "traceqlSearch",
+          "query": "{}",
+          "limit": 20,
+          "refId": "A"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 18 }
+    },
+    {
+      "type": "row",
+      "title": "Loki",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 26 }
+    },
+    {
+      "type": "timeseries",
+      "title": "Logs per Minute",
+      "datasource": "Loki",
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service_name=~\".+\"}[1m]))",
+          "legendFormat": "all"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 27 }
+    },
+    {
+      "type": "timeseries",
+      "title": "Warn/Error per Minute",
+      "datasource": "Loki",
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service_name=~\".+\"} |~ \"( WARN | ERROR )\" [1m]))",
+          "legendFormat": "warn+error"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 27 }
+    },
+    {
+      "type": "logs",
+      "title": "Live Logs",
+      "datasource": "Loki",
+      "targets": [
+        {
+          "expr": "{service_name=~\".+\"}",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "showLabels": true,
+        "showTime": true,
+        "wrapLogMessage": true
+      },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 35 }
+    }
+  ]
+}

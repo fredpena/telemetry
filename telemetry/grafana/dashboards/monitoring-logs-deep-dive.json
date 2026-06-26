@@ -1,0 +1,173 @@
+{
+  "uid": "monitoring-logs-deep-dive",
+  "title": "Monitoring Demo Logs Deep Dive",
+  "tags": [
+    "team:platform",
+    "area:observability",
+    "signal:logs",
+    "tier:deep-dive"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "templating": {
+    "list": [
+      {
+        "name": "application",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(application)",
+        "current": {
+          "text": "monitoring-demo",
+          "value": "monitoring-demo"
+        },
+        "refresh": 1
+      },
+      {
+        "name": "environment",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(environment)",
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": ".*"
+        },
+        "refresh": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Log Throughput (lines/min)",
+      "datasource": "Loki",
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service_name=~\".+\"}[1m]))",
+          "legendFormat": "all"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Error Throughput (lines/min)",
+      "datasource": "Loki",
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service_name=~\".+\"} |= \" ERROR \" [1m]))",
+          "legendFormat": "error"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 0
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Warn Throughput (lines/min)",
+      "datasource": "Loki",
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service_name=~\".+\"} |= \" WARN \" [1m]))",
+          "legendFormat": "warn"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Top Logger Names (sample)",
+      "datasource": "Loki",
+      "targets": [
+        {
+          "expr": "topk(10, sum by (service_name) (count_over_time({service_name=~\".+\"}[5m])))",
+          "legendFormat": "{{service_name}}"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Logs With traceId Pattern",
+      "datasource": "Loki",
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service_name=~\".+\"} |~ \"[a-f0-9]{32}\" [5m]))",
+          "legendFormat": "trace-linked logs"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      }
+    },
+    {
+      "type": "logs",
+      "title": "Recent Errors",
+      "datasource": "Loki",
+      "targets": [
+        {
+          "expr": "{service_name=~\".+\"} |= \" ERROR \"",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "showLabels": true,
+        "showTime": true,
+        "wrapLogMessage": true
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      }
+    },
+    {
+      "type": "logs",
+      "title": "Live App Logs",
+      "datasource": "Loki",
+      "targets": [
+        {
+          "expr": "{service_name=~\".+\"}",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "showLabels": true,
+        "showTime": true,
+        "wrapLogMessage": true
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 26
+      }
+    }
+  ]
+}

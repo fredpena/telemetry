@@ -1,0 +1,194 @@
+# =============================================================================
+# Stack completo de Observabilidad — ICC-443 PUCMM
+# =============================================================================
+#
+# ARQUITECTURA (todos en el mismo servidor — modo didáctico):
+#
+#   [Spring Boot App :8080]
+#       │
+#       ├─── PULL ──→ [Prometheus :9090]  (scraping /actuator/prometheus)
+#       │                   │
+#       │                   └─── remote_write ──→ [Tempo] (métricas de trazas)
+#       │
+#       └─── PUSH ──→ [Alloy :4317/4318]  (OTLP gRPC/HTTP)
+#                           │
+#                           ├─── traces ──→ [Tempo :3200]
+#                           └─── logs   ──→ [Loki :3100]
+#
+#   [Grafana :3000]
+#       ├─── lee de Prometheus (métricas)
+#       ├─── lee de Tempo      (trazas)
+#       └─── lee de Loki       (logs)
+#
+#   [AlertManager :9093] ← Prometheus envía alertas
+#
+# NOTA PARA PRODUCCIÓN:
+#   En producción, el stack de telemetría (Alloy, Prometheus, Tempo, Loki,
+#   Grafana, AlertManager) corre en un servidor SEPARADO de la aplicación.
+#   Solo cambia la variable OTEL_EXPORTER_HOST en el servicio de la app.
+#   Ver: telemetry/alloy/agent.alloy para el modo agente remoto.
+#
+# CÓMO INICIAR:
+#   docker compose up -d
+#
+# CÓMO INICIAR SOLO EL STACK DE TELEMETRÍA (sin la app):
+#   docker compose up -d prometheus grafana alloy tempo loki alertmanager
+#
+# =============================================================================
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # APLICACIÓN SPRING BOOT
+  # Descomenta este bloque si quieres correr la app dentro de Docker.
+  # Por defecto se asume que la app corre en el host (mvn spring-boot:run).
+  # ---------------------------------------------------------------------------
+  # app:
+  #   build: .
+  #   container_name: monitoring-app
+  #   ports:
+  #     - "8080:8080"
+  #   environment:
+  #     OTEL_EXPORTER_HOST: alloy
+  #     DEPLOYMENT_ENVIRONMENT: local
+  #   depends_on:
+  #     - alloy
+  #   networks:
+  #     - observability
+
+  # ---------------------------------------------------------------------------
+  # GRAFANA ALLOY — Colector de telemetría (OpenTelemetry Collector)
+  # Recibe trazas y logs vía OTLP y los reenvía a Tempo y Loki.
+  # Puerto 4317: OTLP gRPC   (trazas y logs)
+  # Puerto 4318: OTLP HTTP   (trazas y logs)
+  # Puerto 12345: UI de diagnóstico de Alloy
+  # ---------------------------------------------------------------------------
+  alloy:
+    image: grafana/alloy:latest
+    container_name: alloy
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "12345:12345"
+    volumes:
+      - ./telemetry/alloy/config.alloy:/etc/alloy/config.alloy
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: run --server.http.listen-addr=0.0.0.0:12345 /etc/alloy/config.alloy
+    restart: unless-stopped
+    networks:
+      - observability
+
+  # ---------------------------------------------------------------------------
+  # PROMETHEUS — Base de datos de métricas (Pull model)
+  # Hace scraping del endpoint /actuator/prometheus de la app.
+  # Puerto 9090: UI y API de consultas PromQL
+  # remote_write: envía métricas a Tempo para correlación traza↔métrica
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./telemetry/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./telemetry/prometheus/rules:/etc/prometheus/rules
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=7d'
+      - '--web.enable-remote-write-receiver'
+      - '--web.enable-lifecycle'
+    restart: unless-stopped
+    networks:
+      - observability
+
+  # ---------------------------------------------------------------------------
+  # GRAFANA TEMPO — Backend de trazas distribuidas
+  # Recibe trazas de Alloy vía OTLP y las almacena localmente.
+  # Puerto 3200: API HTTP para Grafana
+  # metrics_generator: genera métricas de RED (Rate, Errors, Duration) desde trazas
+  # ---------------------------------------------------------------------------
+  tempo:
+    image: grafana/tempo:latest
+    container_name: tempo
+    ports:
+      - "3200:3200"
+    volumes:
+      - ./telemetry/tempo/tempo.yaml:/etc/tempo.yaml
+      - tempo_data:/var/tempo
+    command: -config.file=/etc/tempo.yaml
+    restart: unless-stopped
+    networks:
+      - observability
+
+  # ---------------------------------------------------------------------------
+  # GRAFANA LOKI — Backend de logs
+  # Recibe logs de Alloy y los indexa para consultas con LogQL.
+  # Puerto 3100: API HTTP push y query
+  # ---------------------------------------------------------------------------
+  loki:
+    image: grafana/loki:latest
+    container_name: loki
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./telemetry/loki/loki.yaml:/etc/loki/loki.yaml
+      - loki_data:/var/loki
+    command: -config.file=/etc/loki/loki.yaml
+    restart: unless-stopped
+    networks:
+      - observability
+
+  # ---------------------------------------------------------------------------
+  # ALERTMANAGER — Gestión y enrutamiento de alertas
+  # Recibe alertas de Prometheus y las enruta (email, Slack, PagerDuty, etc.)
+  # Puerto 9093: UI y API de AlertManager
+  # ---------------------------------------------------------------------------
+  alertmanager:
+    image: prom/alertmanager:latest
+    container_name: alertmanager
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./telemetry/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml
+    restart: unless-stopped
+    networks:
+      - observability
+
+  # ---------------------------------------------------------------------------
+  # GRAFANA — Dashboard de visualización
+  # Consulta Prometheus (métricas), Tempo (trazas) y Loki (logs).
+  # Usuario: admin / Contraseña: admin (cambiar en producción)
+  # Puerto 3000: UI web
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_FEATURE_TOGGLES_ENABLE: traceToMetrics,correlations
+    volumes:
+      - ./telemetry/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+      - ./telemetry/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
+      - ./telemetry/grafana/dashboards:/var/lib/grafana/dashboards
+      - grafana_data:/var/lib/grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+      - tempo
+      - loki
+    networks:
+      - observability
+
+networks:
+  observability:
+    driver: bridge
+
+volumes:
+  prometheus_data:
+  tempo_data:
+  loki_data:
+  grafana_data:

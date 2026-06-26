@@ -1,0 +1,45 @@
+# =============================================================================
+# Configuración de Loki — ICC-443 PUCMM
+# =============================================================================
+#
+# Loki es el backend de logs de Grafana. A diferencia de Elasticsearch,
+# Loki NO indexa el contenido de los logs — solo indexa las etiquetas (labels).
+# Esto lo hace más eficiente en almacenamiento pero requiere diseñar bien los labels.
+#
+# Flujo de logs:
+#   App (SLF4J) ──OTLP──→ Alloy ──push──→ Loki ──query (LogQL)──→ Grafana
+#
+# Almacenamiento: filesystem (local, para desarrollo).
+# En producción: usar S3, GCS, o Azure Blob Storage como object_store.
+#
+# =============================================================================
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+
+common:
+  path_prefix: /var/loki
+  storage:
+    filesystem:
+      chunks_directory: /var/loki/chunks
+      rules_directory: /var/loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+# Reglas de alerta de Loki (LogQL → AlertManager)
+ruler:
+  alertmanager_url: http://alertmanager:9093

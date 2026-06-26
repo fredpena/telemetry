@@ -1,0 +1,110 @@
+# =============================================================================
+# Reglas de Alerta — ICC-443 PUCMM
+# =============================================================================
+#
+# Las reglas de alerta definen condiciones sobre métricas de Prometheus.
+# Cuando una condición se cumple durante el período "for", se dispara la alerta
+# y Prometheus la envía a AlertManager.
+#
+# Anatomía de una alerta:
+#   alert:       nombre de la alerta
+#   expr:        expresión PromQL que debe ser TRUE para activarse
+#   for:         tiempo que debe mantenerse TRUE antes de disparar
+#   labels:      metadatos de la alerta (severity, service, etc.)
+#   annotations: texto descriptivo para el equipo (summary, description)
+#
+# Severidades recomendadas:
+#   critical: requiere acción inmediata (app caída, pérdida de datos)
+#   warning:  degradación de servicio, requiere investigación
+#   info:     informativo, no requiere acción urgente
+#
+# =============================================================================
+
+groups:
+
+  # ---------------------------------------------------------------------------
+  # ALERTAS DE INFRAESTRUCTURA
+  # Monitorizan la disponibilidad y rendimiento básico de la app.
+  # ---------------------------------------------------------------------------
+  - name: infraestructura
+    rules:
+
+      # La app no responde (Prometheus no puede hacer scraping)
+      - alert: AppDown
+        expr: up{job="app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: monitoring-demo
+        annotations:
+          summary: "La aplicación no está disponible"
+          description: "Prometheus no puede hacer scraping de /actuator/prometheus. Verifica que la app esté corriendo en el puerto 8080."
+
+      # Tasa de errores HTTP 5xx superior al 5%
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{job="app", status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count{job="app"}[5m])), 0.001)
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+          service: monitoring-demo
+        annotations:
+          summary: "Tasa de errores HTTP superior al 5%"
+          description: "La tasa de respuestas 5xx supera el 5% en los últimos 5 minutos. Revisa los logs en Loki y las trazas en Tempo."
+
+      # Latencia P95 superior a 1 segundo
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_server_requests_seconds_bucket{job="app"}[5m])) by (le, uri)
+          ) > 1.0
+        for: 5m
+        labels:
+          severity: warning
+          service: monitoring-demo
+        annotations:
+          summary: "Latencia P95 superior a 1 segundo"
+          description: "El percentil 95 de las peticiones HTTP supera 1 segundo. URI afectado: {{ $labels.uri }}"
+
+  # ---------------------------------------------------------------------------
+  # ALERTAS DE NEGOCIO (MÉTRICAS CUSTOM)
+  # Monitorizan indicadores específicos de la aplicación.
+  # ---------------------------------------------------------------------------
+  - name: negocio
+    rules:
+
+      # El tiempo de procesamiento de pedidos P95 supera 400ms
+      - alert: OrderProcessingSlowP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(demo_order_processing_seconds_bucket[5m])) by (le)
+          ) > 0.4
+        for: 3m
+        labels:
+          severity: warning
+          service: monitoring-demo
+        annotations:
+          summary: "Procesamiento de pedidos lento (P95 > 400ms)"
+          description: "El percentil 95 del tiempo de procesamiento de pedidos supera 400ms."
+
+      # Tasa de pedidos fallidos alta
+      - alert: HighOrderFailureRate
+        expr: |
+          (
+            sum(rate(demo_orders_failed_total[5m]))
+            /
+            clamp_min(sum(rate(demo_orders_created_total[5m])) + sum(rate(demo_orders_failed_total[5m])), 0.001)
+          ) > 0.10
+        for: 2m
+        labels:
+          severity: warning
+          service: monitoring-demo
+        annotations:
+          summary: "Tasa de fallos en pedidos superior al 10%"
+          description: "Más del 10% de los pedidos están fallando. Revisa los logs de error."

@@ -1,0 +1,50 @@
+# =============================================================================
+# Configuración de Prometheus — ICC-443 PUCMM
+# =============================================================================
+#
+# Prometheus usa el modelo PULL: él va a buscar las métricas.
+# La app Spring Boot expone /actuator/prometheus y Prometheus hace scraping.
+#
+# Flujo:
+#   Prometheus ──scrape──→ App:8080/actuator/prometheus
+#   Prometheus ──evalúa──→ reglas de alerta → AlertManager
+#   Prometheus ──remote_write──→ Tempo (para correlación traza↔métrica)
+#   Grafana    ──query──→ Prometheus (PromQL)
+#
+# =============================================================================
+
+global:
+  scrape_interval: 15s       # Cada cuánto Prometheus hace scraping
+  evaluation_interval: 15s   # Cada cuánto evalúa las reglas de alerta
+
+# Archivos de reglas de alerta
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+# Configuración de AlertManager
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  # Prometheus se auto-monitorea
+  - job_name: prometheus
+    static_configs:
+      - targets: ["prometheus:9090"]
+
+  # Alloy expone sus propias métricas
+  - job_name: alloy
+    static_configs:
+      - targets: ["alloy:12345"]
+
+  # Aplicación Spring Boot
+  # host.docker.internal: accede al host desde dentro del contenedor Docker.
+  # Si la app corre en Docker, reemplazar con el nombre del servicio: app:8080
+  - job_name: app
+    metrics_path: /actuator/prometheus
+    scrape_interval: 5s  # Más frecuente para el laboratorio
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+        labels:
+          environment: local
